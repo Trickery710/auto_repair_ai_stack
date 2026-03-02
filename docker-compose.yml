@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: ankane/pgvector:latest
+    container_name: autorepair_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-autorepair}
+      POSTGRES_USER: ${POSTGRES_USER:-autorepair}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autorepair}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-autorepair} -d ${POSTGRES_DB:-autorepair}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [stack]
+
+  redis:
+    image: redis:7
+    container_name: autorepair_redis
+    ports:
+      - "6379:6379"
+    networks: [stack]
+
+  neo4j:
+    image: neo4j:5
+    container_name: autorepair_neo4j
+    environment:
+      NEO4J_AUTH: "${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-neo4jpassword}"
+      NEO4J_dbms_memory_pagecache_size: 512M
+      NEO4J_dbms_memory_heap_initial__size: 512M
+      NEO4J_dbms_memory_heap_max__size: 1G
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+    networks: [stack]
+
+  minio:
+    image: minio/minio:latest
+    container_name: autorepair_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio12345}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks: [stack]
+
+  api:
+    build:
+      context: ./services/api
+    container_name: autorepair_api
+    env_file: .env
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks: [stack]
+
+  worker:
+    build:
+      context: ./services/worker
+    container_name: autorepair_worker
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      neo4j:
+        condition: service_started
+    # Optional: mount local import datasets
+    # volumes:
+    #   - ./imports:/import:ro
+    networks: [stack]
+
+volumes:
+  pg_data:
+  neo4j_data:
+  minio_data:
+
+networks:
+  stack:
+    driver: bridge
