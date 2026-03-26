@@ -3,7 +3,7 @@ uvicorn[standard]==0.30.6
 pydantic==2.8.2
 python-dotenv==1.0.1
 psycopg[binary]==3.2.1
-requests==2.32.3
+requests==2.33.0
 redis==5.0.8
 rq==1.16.2
 neo4j==5.23.1
